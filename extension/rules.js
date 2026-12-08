@@ -146,6 +146,9 @@ export const DEFAULT_RULES = {
     // No bare "react": in a profile it is as often the verb -- "react to incidents" --
     // as the library, which is named here by its other spellings. No bare "go" either.
     fullstack: {
+      // Never Full-stack while the current title names one of these, whatever else the
+      // profile shows: a DevOps engineer names the tools of the apps they deploy.
+      exclude_titles: ["devops", "dev ops", "dev-ops"],
       title: ["full stack", "full-stack", "fullstack"],
       core: [["full stack", "full-stack", "fullstack"], "mern", "mean stack"],
       weak: [],

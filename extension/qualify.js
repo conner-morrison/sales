@@ -388,6 +388,12 @@ export function stackScores(prospect, rules, today = new Date()) {
     words[k] = [...own.words, ...front.words.map((w) => `front ${w}`),
                 ...back.words.map((w) => `back ${w}`)];
     strong[k] = own.strong || front.strong || back.strong;
+    const barred = matches(currentRole(prospect), t.exclude_titles);
+    if (barred) {
+      points[k] = 0;
+      strong[k] = false;
+      words[k] = [`current title names ${repr(barred)}`];
+    }
   }
   const best = Math.max(0, ...Object.keys(points).filter((k) => strong[k]).map((k) => points[k]));
   const top = best >= sc.min_points
