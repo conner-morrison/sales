@@ -294,11 +294,9 @@ const TABS = {
     years: "hYears", maxYears: "hMaxYears", warn: "hYearsWarn",
     boxes: {
       hRecruiter: ["roles", "recruiter"], hTA: ["roles", "ta"], hHR: ["roles", "hr"],
-      hTech: ["focus", "tech"], hInhouse: ["focus", "inhouse"],
       ...groupingBoxes("h"),
-      haFocus: ["all", "focus"],
     },
-    modes: { haFocus: "hmFocus" },
+    modes: {},
   },
 };
 

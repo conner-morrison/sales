@@ -364,36 +364,6 @@ export const DEFAULT_RULES = {
         "intern", "internship", "student", "aspiring", "seeking", "looking for",
         "retired", "former", "coordinator", "assistant",
       ],
-      // Tech hiring: one of these in the current jobs, headline or About.
-      tech_terms: [
-        ["technical recruiter", "technical recruiting", "technical recruitment"],
-        ["tech recruiter", "tech recruiting", "tech recruitment"],
-        ["it recruiter", "it recruiting", "it recruitment"],
-        ["engineering recruiter", "engineering recruiting", "engineering hiring"],
-        ["technology recruiter", "technology recruiting", "technology recruitment"],
-        ["technical sourcing", "technical sourcer"], "tech talent", "engineering talent",
-        ["software engineers", "software engineer", "software engineering"],
-        ["developers", "developer"], ["engineers", "engineering"], "software", "saas",
-        "tech", "technology", "startup", "startups",
-      ],
-      // In-house only: rejected when the current jobs, headline or About say agency...
-      agency_terms: [
-        ["staffing", "staffing agency", "staffing firm", "staffing services"],
-        ["recruitment agency", "recruiting agency", "recruitment firm", "recruiting firm"],
-        ["headhunter", "headhunting", "head hunter"], "executive search",
-        ["rpo", "recruitment process outsourcing"], "agency recruiter",
-        "contract recruiter", "talent solutions",
-      ],
-      // ...or the current employer is one of these.
-      agencies: [
-        "hays", "robert half", "randstad", "adecco", "manpowergroup", "manpower",
-        "kforce", "teksystems", "michael page", "pagegroup", "insight global",
-        "robert walters", "aerotek", "kelly services", "allegis", "harvey nash",
-        "korn ferry", "spencer stuart", "heidrick & struggles", "russell reynolds",
-        "cybercoders", "jobot", "motion recruitment", "experis", "modis", "akkodis",
-        "hirequest", "lucas group", "beacon hill", "apex systems", "nigel frank",
-        "frank recruitment group", "tenth revolution group",
-      ],
     },
   },
 };

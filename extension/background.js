@@ -84,7 +84,7 @@ async function rules() {
  * applies from the next profile on (grouping: from the next search page).
  *
  * Dev: tech stack (no AND: a person has one stack, the best scored), background,
- * degrees. CEO: role, company. HR: role, focus. A run uses the set of the tab it was
+ * degrees. CEO: role, company. HR: role. A run uses the set of the tab it was
  * started from, or switched to while paused.
  *
  * Dev's grouping "1" starts ticked: it is the name screen every run had before the box
@@ -116,9 +116,7 @@ const DEFAULT_FILTERS = {
     min_years: 3,
     max_years: 0,
     roles: { recruiter: false, ta: false, hr: false },
-    focus: { tech: false, inhouse: false },
     grouping: NO_GROUPING,
-    all: { focus: false },
   },
 };
 const TABS = Object.keys(DEFAULT_FILTERS);

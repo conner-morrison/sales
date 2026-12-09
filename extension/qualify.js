@@ -476,12 +476,13 @@ function classifyPersona(prospect, rules, f, today, mode) {
   if (years.fail) return years.fail;
   if (years.passed) passed.push(years.passed);
 
-  const all = f.all || {};
-  const extra = mode === "ceo"
-    ? [companyChecks(prospect, rules, persona, f, hit), all.company, "no_company_match"]
-    : [focusChecks(prospect, persona, f), all.focus, "no_focus_match"];
-  const failed = checkGroups([extra], passed);
-  if (failed) return failed;
+  if (mode === "ceo") {
+    const all = f.all || {};
+    const failed = checkGroups([
+      [companyChecks(prospect, rules, persona, f, hit), all.company, "no_company_match"],
+    ], passed);
+    if (failed) return failed;
+  }
 
   return verdict(true, passed.join("; "));
 }
@@ -518,30 +519,6 @@ function companyChecks(prospect, rules, persona, f, hit) {
       miss: big ? `Works at a big company (${repr(big)})`
                 : "The current company could not be read",
     });
-  }
-  return checks;
-}
-
-/** The HR tab's Focus group: Tech hiring, In-house only. */
-function focusChecks(prospect, persona, f) {
-  const c = f.focus || {};
-  const checks = [];
-  const now = currentText(prospect);
-  if (c.tech) {
-    const kw = matches(now, spellings(persona.tech_terms));
-    checks.push({ hit: kw && `tech hiring: ${repr(kw)}`,
-                  miss: "Nothing in the current jobs says tech hiring" });
-  }
-  if (c.inhouse) {
-    let agency = matches(now, spellings(persona.agency_terms));
-    if (!agency) {
-      for (const co of currentCompanies(prospect)) {
-        agency = matches(co, persona.agencies);
-        if (agency) break;
-      }
-    }
-    checks.push({ hit: agency ? null : "in-house",
-                  miss: `Agency recruiter (${repr(agency)})` });
   }
   return checks;
 }
