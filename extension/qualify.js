@@ -257,7 +257,8 @@ function degreeFound(p, kind, rules) {
   return null;
 }
 
-const STACK_NAMES = { ai: "AI", fullstack: "Full-stack", data: "Data" };
+const STACK_NAMES = { ai: "AI", fullstack: "Full-stack", data: "Data",
+                      quantum: "Quantum" };
 const DEGREE_NAMES = { bs: "BS", ms: "MS", phd: "PhD", mba: "MBA" };
 
 /**
@@ -266,7 +267,8 @@ const DEGREE_NAMES = { bs: "BS", ms: "MS", phd: "PhD", mba: "MBA" };
  *
  * Every check must pass. Each failure names itself, so the log says why.
  */
-export function classify(prospect, rules, filters = {}, today = new Date()) {
+export function classify(prospect, rules, filters = {}, today = new Date(), mode = "dev") {
+  if (mode !== "dev") return classifyPersona(prospect, rules, filters, today, mode);
   const q = rules;
   const f = filters;
   const passed = [];
@@ -289,29 +291,9 @@ export function classify(prospect, rules, filters = {}, today = new Date()) {
     return verdict(false, `Profile mentions ${repr(excluded)}`, "excluded_term");
   }
 
-  const months = experienceMonths(prospect, today);
-  const need = roundHalfToEven((Number(f.min_years) || 0) * 12);
-  // The maximum is inclusive -- 20 lets exactly 20.0 through -- and ignored when it is
-  // below the minimum, where nobody could pass (the popup says so).
-  const maxYears = Number(f.max_years) || 0;
-  const cap = maxYears && maxYears >= (Number(f.min_years) || 0)
-    ? roundHalfToEven(maxYears * 12) : 0;
-  if (need || cap) {
-    if (months === null) {
-      return verdict(false, "Years of experience could not be read", "unreadable_experience");
-    }
-    if (months < need) {
-      return verdict(false,
-        `${(months / 12).toFixed(1)} years of experience, under the ` +
-        `${fmtG(f.min_years)}-year minimum`, "under_minimum_experience");
-    }
-    if (cap && months > cap) {
-      return verdict(false,
-        `${(months / 12).toFixed(1)} years of experience, over the ` +
-        `${fmtG(maxYears)}-year maximum`, "over_maximum_experience");
-    }
-    passed.push(`${(months / 12).toFixed(1)} years`);
-  }
+  const years = experienceCheck(prospect, f, today);
+  if (years.fail) return years.fail;
+  if (years.passed) passed.push(years.passed);
 
   // The person's one stack, the highest scored, must be one of those ticked.
   const ticked = Object.keys(STACK_NAMES).filter((k) => f.stacks && f.stacks[k]);
@@ -332,14 +314,53 @@ export function classify(prospect, rules, filters = {}, today = new Date()) {
     passed.push(`${names} (${board}: ${s.words[hit].join(", ")})`);
   }
 
-  // Two groups of ticked checks. Inside a group any one passing is enough, unless the
-  // group's AND is ticked; the groups themselves must all pass. A group with nothing
-  // ticked is not asked.
   const all = f.all || {};
-  const groups = [
+  const failed = checkGroups([
     [backgroundChecks(prospect, text, q, f), all.background, "no_background"],
     [degreeChecks(prospect, q, f), all.degrees, "no_degree"],
-  ];
+  ], passed);
+  if (failed) return failed;
+
+  return verdict(true, passed.join("; "));
+}
+
+/**
+ * The popup's Experience box: { fail } with a rejection, or { passed } naming the years,
+ * or {} when neither a minimum nor a maximum is set.
+ */
+function experienceCheck(prospect, f, today) {
+  const months = experienceMonths(prospect, today);
+  const need = roundHalfToEven((Number(f.min_years) || 0) * 12);
+  // The maximum is inclusive -- 20 lets exactly 20.0 through -- and ignored when it is
+  // below the minimum, where nobody could pass (the popup says so).
+  const maxYears = Number(f.max_years) || 0;
+  const cap = maxYears && maxYears >= (Number(f.min_years) || 0)
+    ? roundHalfToEven(maxYears * 12) : 0;
+  if (!need && !cap) return {};
+  if (months === null) {
+    return { fail: verdict(false, "Years of experience could not be read",
+                           "unreadable_experience") };
+  }
+  if (months < need) {
+    return { fail: verdict(false,
+      `${(months / 12).toFixed(1)} years of experience, under the ` +
+      `${fmtG(f.min_years)}-year minimum`, "under_minimum_experience") };
+  }
+  if (cap && months > cap) {
+    return { fail: verdict(false,
+      `${(months / 12).toFixed(1)} years of experience, over the ` +
+      `${fmtG(maxYears)}-year maximum`, "over_maximum_experience") };
+  }
+  return { passed: `${(months / 12).toFixed(1)} years` };
+}
+
+/**
+ * Groups of ticked checks, each [checks, every, code]. Inside a group any one passing
+ * is enough, unless the group's AND (`every`) is ticked; the groups themselves must all
+ * pass. A group with nothing ticked is not asked. Returns the first rejection, or null
+ * after adding each group's hits to `passed`.
+ */
+function checkGroups(groups, passed) {
   for (const [checks, every, code] of groups) {
     if (!checks.length) continue;
     const misses = checks.filter((c) => !c.hit);
@@ -349,8 +370,180 @@ export function classify(prospect, rules, filters = {}, today = new Date()) {
     }
     passed.push(hits.map((c) => c.hit).join(", "));
   }
+  return null;
+}
+
+// --- the CEO and HR tabs ----------------------------------------------------------
+
+const ROLE_NAMES = {
+  ceo: { founder: "Founder", ceo: "CEO", cto: "CTO", vp: "VP / Head" },
+  hr: { recruiter: "Recruiter", ta: "Talent acquisition", hr: "HR management" },
+};
+const TAB_NAMES = { dev: "software", ceo: "decision maker", hr: "recruiting or HR" };
+
+/** The roles to look for: those ticked, or every one of the tab's when none is. */
+function wantedRoles(mode, f) {
+  const all = Object.keys(ROLE_NAMES[mode] || {});
+  const ticked = all.filter((k) => f.roles && f.roles[k]);
+  return ticked.length ? ticked : all;
+}
+
+/**
+ * The roles a title names, as { role: spelling }, among `wanted`.
+ *
+ * Longest spellings first across every role, each blanked once counted, so "Vice
+ * President" is VP and not also the CEO's "president", and "Head of Engineering" is
+ * CTO and not also the VP's "head of".
+ */
+function rolesInTitle(title, persona, wanted) {
+  const all = [];
+  for (const [role, pack] of Object.entries(persona.roles || {})) {
+    for (const s of spellings(pack)) all.push([String(s), role]);
+  }
+  all.sort((a, b) => b[0].length - a[0].length);
+  let rest = clean(title);
+  const found = {};
+  for (const [s, role] of all) {
+    const re = new RegExp(termPattern(s), "g");
+    if (!re.test(rest)) continue;
+    if (wanted.includes(role) && !found[role]) found[role] = s;
+    rest = rest.replace(re, " ");
+  }
+  return found;
+}
+
+/** Jobs dated "Present": the ones a person holds now. */
+function currentRoles(p) {
+  return rolesOf(p).filter((r) => r && typeof r === "object" &&
+                                  /present|current|now/i.test(String(r.dates ?? "")));
+}
+
+/** Every title the person holds now: the top title, or the headline, and the current jobs. */
+function currentTitles(p) {
+  const list = [currentRole(p), ...currentRoles(p).map((r) => clean(r.title))];
+  return [...new Set(list.filter((t) => t && t !== UNKNOWN))];
+}
+
+/** Every employer the person works for now. */
+function currentCompanies(p) {
+  const list = [field(p, "company"), ...currentRoles(p).map((r) => r.company)];
+  return [...new Set(list.map(clean).filter((c) => c && c !== UNKNOWN))];
+}
+
+/** What the person says about now: current jobs, headline and About. */
+function currentText(p) {
+  const parts = [field(p, "title"), field(p, "headline"), field(p, "about"),
+                 field(p, "company")];
+  for (const r of currentRoles(p)) parts.push(r.title, r.company, r.description);
+  return clean(parts.filter(Boolean).join(" \n "));
+}
+
+/**
+ * The CEO and HR decision. Same shape as the Dev one -- the title first, then the
+ * exclusions, the years and the ticked groups -- with the tab's roles standing in for
+ * the software role and the tech stack.
+ */
+function classifyPersona(prospect, rules, f, today, mode) {
+  const persona = (rules.personas || {})[mode];
+  if (!persona) return verdict(false, `No rules for the ${mode} tab`, "no_rules");
+  const passed = [];
+
+  const titles = currentTitles(prospect);
+  if (!titles.length) {
+    return verdict(false, "No job title could be read from the profile", "unreadable_role");
+  }
+  const wanted = wantedRoles(mode, f);
+  let hit = null;
+  for (const t of titles) {
+    if (matches(t, persona.exclude_title)) continue;
+    const found = rolesInTitle(t, persona, wanted);
+    const role = wanted.find((k) => found[k]);
+    if (role) { hit = { title: t, role, word: found[role] }; break; }
+  }
+  if (!hit) {
+    return verdict(false, `Current role ${titles.map(repr).join(", ")} is not ` +
+                          `${aRole(wantedNames(mode, f))}`, "not_a_wanted_role");
+  }
+  passed.push(`${ROLE_NAMES[mode][hit.role]}: ${repr(hit.title)}`);
+
+  const text = profileText(prospect);
+  const excluded = matches(text, rules.exclude_anywhere);
+  if (excluded) {
+    return verdict(false, `Profile mentions ${repr(excluded)}`, "excluded_term");
+  }
+
+  const years = experienceCheck(prospect, f, today);
+  if (years.fail) return years.fail;
+  if (years.passed) passed.push(years.passed);
+
+  const all = f.all || {};
+  const extra = mode === "ceo"
+    ? [companyChecks(prospect, rules, persona, f, hit), all.company, "no_company_match"]
+    : [focusChecks(prospect, persona, f), all.focus, "no_focus_match"];
+  const failed = checkGroups([extra], passed);
+  if (failed) return failed;
 
   return verdict(true, passed.join("; "));
+}
+
+/** "CEO or CTO", or the tab's own word when no role is ticked. */
+function wantedNames(mode, f) {
+  const all = Object.keys(ROLE_NAMES[mode] || {});
+  const ticked = all.filter((k) => f.roles && f.roles[k]);
+  if (!ticked.length) return TAB_NAMES[mode];
+  return ticked.map((k) => ROLE_NAMES[mode][k]).join(" or ");
+}
+
+/** "a CEO role", "an HR management role". */
+function aRole(names) {
+  return `${/^(hr|[aeiou])/i.test(names) ? "an" : "a"} ${names} role`;
+}
+
+/** The CEO tab's Company group: Startup, Not big company. */
+function companyChecks(prospect, rules, persona, f, hit) {
+  const c = f.company || {};
+  const checks = [];
+  if (c.startup) {
+    const kw = matches(currentText(prospect), spellings(persona.startup_terms));
+    const why = hit.role === "founder" ? `founder title ${repr(hit.word)}` : kw && repr(kw);
+    checks.push({ hit: why && `startup: ${why}`,
+                  miss: "Nothing in the current jobs says startup" });
+  }
+  if (c.not_big) {
+    const companies = currentCompanies(prospect);
+    let big = null;
+    for (const co of companies) { big = matches(co, rules.big_companies); if (big) break; }
+    checks.push({
+      hit: companies.length && !big ? `not a big company: ${repr(companies[0])}` : null,
+      miss: big ? `Works at a big company (${repr(big)})`
+                : "The current company could not be read",
+    });
+  }
+  return checks;
+}
+
+/** The HR tab's Focus group: Tech hiring, In-house only. */
+function focusChecks(prospect, persona, f) {
+  const c = f.focus || {};
+  const checks = [];
+  const now = currentText(prospect);
+  if (c.tech) {
+    const kw = matches(now, spellings(persona.tech_terms));
+    checks.push({ hit: kw && `tech hiring: ${repr(kw)}`,
+                  miss: "Nothing in the current jobs says tech hiring" });
+  }
+  if (c.inhouse) {
+    let agency = matches(now, spellings(persona.agency_terms));
+    if (!agency) {
+      for (const co of currentCompanies(prospect)) {
+        agency = matches(co, persona.agencies);
+        if (agency) break;
+      }
+    }
+    checks.push({ hit: agency ? null : "in-house",
+                  miss: `Agency recruiter (${repr(agency)})` });
+  }
+  return checks;
 }
 
 /**
@@ -522,9 +715,22 @@ export function verdictOf(res) {
  * title is null too: the lead page is routinely richer than the card, and rejecting on
  * a blank is rejecting on our own missing data.
  */
-export function screenCard(card, rules) {
+export function screenCard(card, rules, mode = "dev", filters = {}) {
   const title = clean(field(card, "title"));
   if (!title || title === UNKNOWN) return null;
+  if (mode !== "dev") {
+    const persona = (rules.personas || {})[mode];
+    if (!persona) return null;
+    const excluded = matches(title, persona.exclude_title);
+    if (!excluded) {
+      const wanted = wantedRoles(mode, filters);
+      if (Object.keys(rolesInTitle(title, persona, wanted)).length) return null;
+    }
+    return verdict(false, excluded
+      ? `Card title ${repr(title)} names ${repr(excluded)}`
+      : `Card title ${repr(title)} is not ${aRole(wantedNames(mode, filters))}`,
+      "not_a_wanted_role");
+  }
   if (softwareRole(title, rules)) return null;
   return verdict(false, `Card title ${repr(title)} is not a software role`,
                  "not_a_software_role");

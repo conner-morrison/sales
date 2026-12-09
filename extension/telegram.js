@@ -90,11 +90,13 @@ export function boxTable(headers, rows) {
  * ones that qualified; Sent: posted to the server this run; Dropped: not sent because
  * the person had been sent before.
  */
-export function finishedMessage({ captured, enriched, leads, sent, dropped }) {
+export function finishedMessage({ tab = "Dev", captured, enriched, leads, sent, dropped }) {
   const table = boxTable(["Profiles", "Enriched", "Leads", "Sent", "Dropped"],
                          [[captured, enriched, leads, sent, dropped]]);
   // Only digits and box characters go inside the <pre>: nothing there needs escaping.
-  return "Sir, I've finished going through the current pool. Here's the result:\n\n" +
+  // The tab is one of Dev, CEO, HR: nothing there needs escaping either.
+  return `Sir, I've finished going through the current pool (${tab} tab). ` +
+         "Here's the result:\n\n" +
          `<pre>${table}</pre>\n\n` +
          "Shall I move on to a new pool?";
 }

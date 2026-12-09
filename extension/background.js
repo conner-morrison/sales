@@ -77,41 +77,128 @@ async function rules() {
 }
 
 /**
- * The popup's filters: minimum years, and three groups of checks -- tech stack,
- * background, degrees -- plus grouping, the name screen prefilter.js runs on search
- * cards. `all` holds the AND box of background and degrees: off, any one ticked check
- * in the group is enough. Tech stack has none: a person has one stack, the best scored. Read for every lead, so a change in the popup applies from the next profile
- * on (grouping: from the next search page).
+ * The popup's filters, one set per tab -- Dev, CEO, HR -- and `mode`, the tab showing.
+ * Each set has minimum years, groups of checks and grouping, the name screen
+ * prefilter.js runs on search cards. `all` holds each group's AND box: off, any one
+ * ticked check in the group is enough. Read for every lead, so a change in the popup
+ * applies from the next profile on (grouping: from the next search page).
  *
- * Grouping "1" starts ticked: it is the name screen every run had before the box
- * existed, so a saved setting from then keeps it.
+ * Dev: tech stack (no AND: a person has one stack, the best scored), background,
+ * degrees. CEO: role, company. HR: role, focus. A run uses the set of the tab it was
+ * started from, or switched to while paused.
+ *
+ * Dev's grouping "1" starts ticked: it is the name screen every run had before the box
+ * existed, so a saved setting from then keeps it. The CEO and HR tabs start with none.
  */
+const DEGREES = { bs: false, ms: false, phd: false, mba: false };
+const NO_GROUPING = { 1: false, 2: false, 3: false };
 const DEFAULT_FILTERS = {
-  min_years: 10,
-  max_years: 0,                  // 0 = no maximum
-  stacks: { ai: false, fullstack: false, data: false },
-  speaking: false,
-  big_company: false,
-  big_university: false,
-  degrees: { bs: false, ms: false, phd: false, mba: false },
-  grouping: { 1: true, 2: false, 3: false },
-  all: { background: false, degrees: false },
+  dev: {
+    min_years: 10,
+    max_years: 0,                  // 0 = no maximum
+    stacks: { ai: false, fullstack: false, data: false, quantum: false },
+    speaking: false,
+    big_company: false,
+    big_university: false,
+    degrees: DEGREES,
+    grouping: { ...NO_GROUPING, 1: true },
+    all: { background: false, degrees: false },
+  },
+  ceo: {
+    min_years: 5,
+    max_years: 0,
+    roles: { founder: false, ceo: false, cto: false, vp: false },
+    company: { startup: false, not_big: false },
+    grouping: NO_GROUPING,
+    all: { company: false },
+  },
+  hr: {
+    min_years: 3,
+    max_years: 0,
+    roles: { recruiter: false, ta: false, hr: false },
+    focus: { tech: false, inhouse: false },
+    grouping: NO_GROUPING,
+    all: { focus: false },
+  },
 };
+const TABS = Object.keys(DEFAULT_FILTERS);
+
+/**
+ * One tab's stored set over its defaults, a level deep. Only the settings the tab has
+ * now: one saved by an older version, such as the CEO tab's former Degree boxes, is
+ * left out rather than carried along unseen.
+ */
+function tabFilters(tab, stored) {
+  const d = DEFAULT_FILTERS[tab];
+  const s = stored || {};
+  const out = {};
+  for (const [k, v] of Object.entries(d)) {
+    if (v && typeof v === "object") {
+      out[k] = {};
+      for (const key of Object.keys(v)) out[k][key] = (s[k] || {})[key] ?? v[key];
+    } else {
+      out[k] = s[k] ?? v;
+    }
+  }
+  return out;
+}
 
 async function filters() {
   const { filters: f } = await chrome.storage.local.get("filters");
   const s = f || {};
+  // Before the tabs, the filters were one flat set: the Dev tab's.
+  const flat = !TABS.some((t) => s[t]);
+  const dev = { ...(flat ? s : s.dev || {}) };
   // Degrees used to sit behind an on/off box that hid the ticks without clearing them.
   // A setting saved with that box off asked for no degree, whatever was ticked under it.
-  const degrees = s.degrees && s.degrees.on === false ? {} : s.degrees || {};
+  const degrees = dev.degrees && dev.degrees.on === false ? {} : dev.degrees || {};
   const { on, ...ticked } = degrees;
+  dev.degrees = ticked;
   return {
-    ...DEFAULT_FILTERS, ...s,
-    stacks: { ...DEFAULT_FILTERS.stacks, ...(s.stacks || {}) },
-    degrees: { ...DEFAULT_FILTERS.degrees, ...ticked },
-    grouping: { ...DEFAULT_FILTERS.grouping, ...(s.grouping || {}) },
-    all: { ...DEFAULT_FILTERS.all, ...(s.all || {}) },
+    mode: TABS.includes(s.mode) ? s.mode : "dev",
+    dev: tabFilters("dev", dev),
+    ceo: tabFilters("ceo", flat ? {} : s.ceo),
+    hr: tabFilters("hr", flat ? {} : s.hr),
   };
+}
+
+/** The tab this run looks for: the one it was started from, or switched to in a pause. */
+async function runMode() {
+  const mode = (await results.getRun()).mode;
+  return TABS.includes(mode) ? mode : "dev";
+}
+
+/**
+ * The card screen as the run's tab and filters stand now. Returns the rejecting
+ * verdict -- not merely true -- so the decision log can say which rule turned a person
+ * away, or false to open their lead page.
+ *
+ * The rules go first and the operator's own filter second, so prefilter.js only ever
+ * sees cards the persona did not already decide -- and a slow or throwing filter
+ * cannot cost anything on a card that was never going to be enriched. A filter that
+ * throws enriches the lead and reports through `onError`.
+ */
+async function currentScreen(q, onError = () => {}) {
+  const mode = await runMode();
+  const f = (await filters())[mode];
+  return (lead) => {
+    const byRules = screenCard(lead, q, mode, f);
+    if (byRules) return byRules;
+    const { enrich, error } = safeShouldEnrich(lead, f.grouping);
+    if (error) onError(error);
+    if (enrich) return false;
+    return { reasons: ["Excluded by prefilter.js"], disqualifiers: ["prefilter"] };
+  };
+}
+
+/**
+ * Apply what changed while the run stood still: the queued people were screened under
+ * the old settings, so screen them again and drop whoever no longer fits. Their lead
+ * pages are the expensive part, and this costs none.
+ */
+async function rescreenQueue() {
+  try { await loadGroups(); } catch { /* the screen fails open and enriches */ }
+  return results.rescreenPending(await currentScreen(await rules()));
 }
 
 async function bumpStat(message) {
@@ -580,10 +667,25 @@ async function runStart() {
   // A fresh capture is a fresh result set. Resuming an enrich-only run keeps the one
   // that is already half finished, otherwise pressing Start to drain a queue would
   // throw away the people it had already qualified.
+  // The tab showing in the popup decides what the run looks for, and the popup locks
+  // the tabs while it goes (not while paused). Draining a queue left by an earlier run
+  // switches it to the tab showing too, and screens the queue again under the settings
+  // as they are now, as Resume does.
+  const showing = (await filters()).mode;
+  let rescreened = null;
   if (onSearch) {
-    await results.startRun(tab.url);
+    await results.startRun(tab.url, showing);
     await relay.resetSendCounts();
+  } else {
+    await results.setMode(showing);
+    rescreened = await rescreenQueue();
+    if (!rescreened.pending) {
+      return { ok: false,
+               error: `the current settings drop all ${waiting} queued lead(s) - nothing ` +
+                      "left to enrich. Open a Sales Navigator people search to capture" };
+    }
   }
+  const tabName = results.TAB_LABELS[await runMode()];
 
   await setState({
     running: true, phase: onSearch ? "capture" : "enrich",
@@ -595,8 +697,10 @@ async function runStart() {
   });
 
   results.noteEvent(onSearch
-    ? `Started: capture and read the search at ${tab.url}`
-    : `Started: reading the ${waiting} queued lead(s) - no search to capture`);
+    ? `Started (${tabName} tab): capture and read the search at ${tab.url}`
+    : `Started (${tabName} tab): reading the ${rescreened.pending} queued lead(s) - ` +
+      "no search to capture" +
+      (rescreened.dropped ? ` (${rescreened.dropped} dropped by the current settings)` : ""));
   launch(onSearch ? tab : null);
   return { ok: true, phases: onSearch ? "capture + enrich" : "enrich" };
 }
@@ -708,6 +812,7 @@ async function finish() {
     const sends = await relay.sendCounts();
     const c = run.counts;
     const r = await notifyTelegram(finishedMessage({
+      tab: results.TAB_LABELS[run.mode] || "Dev",
       captured: c.captured, enriched: c.enriched,
       leads: run.qualified.length, sent: sends.sent, dropped: sends.dropped,
     }), "HTML");
@@ -738,27 +843,16 @@ async function runCapture(cfg, tab) {
   const maxPages = c.max_pages;
   const q = await rules();
 
-  // The card screen. Returns the rejecting verdict -- not merely true -- so the
-  // decision log can say which rule turned this person away rather than only that
-  // something did.
-  //
-  // The rules go first and the operator's own filter second, so prefilter.js only ever
-  // sees cards the persona did not already decide -- and a slow or throwing filter
-  // cannot cost anything on a card that was never going to be enriched.
+  // The card screen is currentScreen's: the rules, then prefilter.js.
   let filterError = null;
   // The name lists the filter reads. If they cannot be loaded the filter throws, which
   // enriches everyone and says so, rather than turning everyone away.
   try { await loadGroups(); } catch (e) { filterError = `prefilter.js: ${e.message || e}`; }
-  // The popup's Grouping boxes, read again before each page.
-  let grouping = {};
-  const screen = (lead) => {
-    const byRules = screenCard(lead, q);
-    if (byRules) return byRules;
-    const { enrich, error } = safeShouldEnrich(lead, grouping);
-    if (error && !filterError) filterError = `prefilter.js threw: ${error}`;
-    if (enrich) return false;
-    return { reasons: ["Excluded by prefilter.js"],
-             disqualifiers: ["prefilter"] };
+  // The run's tab and its filters -- the role boxes and the Grouping boxes -- read
+  // again before each page, so a change made during a pause applies from the next one.
+  let screen = null;
+  const onError = (error) => {
+    if (!filterError) filterError = `prefilter.js threw: ${error}`;
   };
 
   let captured = 0;
@@ -816,8 +910,7 @@ async function runCapture(cfg, tab) {
       return { ...lead, tenure_months: t.role, company_tenure_months: t.company };
     });
 
-    const f = await filters();
-    grouping = f.grouping;
+    screen = await currentScreen(q, onError);
     const added = await results.addCaptured(leads, screen);
     captured += added.added;
 
@@ -1046,6 +1139,8 @@ async function runEnrich(cfg, limit = 0) {
       // off, so whatever this batch did not reach is still waiting.
       if (!(await waitWhilePaused())) return;
       if (!(await state()).running) return;
+      // Settings changed during the pause may have screened this person off the queue.
+      if (!(await results.isPending(lead.lead_id))) continue;
       await setState({ current: lead.lead_id, currentName: lead.full_name || null });
 
       if (!(await spendLoad(cfg))) return;
@@ -1065,14 +1160,15 @@ async function runEnrich(cfg, limit = 0) {
       let verdict = null, reason = "";
       if (data.ok) {
         const merged = { ...lead, ...data };
-        const f = await filters();
+        const mode = await runMode();
+        const f = (await filters())[mode];
         // Box 3 let this name through; a Group 3 university in the education drops it.
         const school = f.grouping[3] ? groupThreeSchool(lead, data.education) : null;
         if (school) {
           verdict = "NO";
           reason = `Grouping 3: studied at a Group 3 university (${school})`;
         } else {
-          const decided = classify(merged, q, f);
+          const decided = classify(merged, q, f, new Date(), mode);
           verdict = verdictOf(decided);
           reason = decided.reasons[0] || "";
         }
@@ -1280,6 +1376,7 @@ async function snapshot() {
     decided: run.log.length,
     events: (await results.runEvents()).length,
     finishedAt: run.finishedAt,
+    runMode: run.mode || "dev",
     summary: results.summarize(run),
   };
 }
@@ -1288,9 +1385,19 @@ async function snapshot() {
 async function pause(on) {
   const s = await state();
   if (!s.running) return { ok: false, error: "nothing is running" };
-  await setState({ paused: !!on });
-  results.noteEvent(on ? "Paused - Pause pressed" : "Resumed - Resume pressed");
-  return { ok: true, paused: !!on };
+  if (on) {
+    await setState({ paused: true });
+    results.noteEvent("Paused - Pause pressed");
+    return { ok: true, paused: true };
+  }
+  // Still paused while the queue is screened again, so the loop cannot open someone
+  // the new settings are about to drop.
+  const r = await rescreenQueue();
+  await setState({ paused: false });
+  const tabName = results.TAB_LABELS[await runMode()];
+  results.noteEvent(`Resumed - Resume pressed (${tabName} tab` +
+    (r.dropped ? `; ${r.dropped} queued lead(s) dropped by the changed settings` : "") + ")");
+  return { ok: true, paused: false };
 }
 
 // Pick up a registration that was waiting for approval when this worker last died, and
@@ -1356,7 +1463,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       results.noteEvent("Profile tab unlinked: profiles open in a window of their own again");
       sendResponse({ ok: true });
     } else if (msg.type === "SET_FILTERS") {
-      await chrome.storage.local.set({ filters: msg.filters });
+      // The tabs are locked while a run is going, so the tab showing stays the run's.
+      // Paused they are not: a tab picked then is what the run looks for after Resume.
+      const next = { ...msg.filters };
+      const s = await state();
+      if (s.running && !s.paused) next.mode = await runMode();
+      else if (s.running && TABS.includes(next.mode)) await results.setMode(next.mode);
+      await chrome.storage.local.set({ filters: next });
       sendResponse(await filters());
     } else if (msg.type === "GET_SETTINGS") {
       sendResponse({ name: await relay.getName(), telegram: await getTelegram() });

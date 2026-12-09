@@ -30,6 +30,9 @@ export const DEFAULT_RULES = {
     "engineer", "engineering", "developer", "programmer", "architect",
     "software", "sre", "site reliability", "devops", "cto", "chief technology officer",
     "tech lead", "technical lead", "data scientist", "machine learning",
+    // So "Quantum Researcher" and "Quantum Scientist" reach the lead page, where the
+    // Quantum stack decides. It lets "Quantum Physicist" through too, on every run.
+    "quantum",
   ],
   role_terms_need_software: [
     "project manager", "technical project manager", "program manager", "consultant",
@@ -67,7 +70,7 @@ export const DEFAULT_RULES = {
   exclude_anywhere: ["cybersecurity", "cyber security", "cyber-security"],
 
   /**
-   * Tech stacks: every profile is scored for all three, and the highest score is the
+   * Tech stacks: every profile is scored for all four, and the highest score is the
    * person's stack. No single word decides it.
    *
    * Each stack's words come in three tiers:
@@ -140,6 +143,33 @@ export const DEFAULT_RULES = {
       weak: [
         "sql", "tableau", "power bi", "looker", "excel", "pandas", "numpy", "statistics",
         "business intelligence", ["data analyst", "data analytics", "data analysis"],
+      ],
+    },
+    // Quantum software: the SDKs and the quantum-hardware employers are what show the
+    // work. A bare "quantum" is weak -- it is also an employer name (Quantum Health,
+    // Quantum Corp), a slogan ("quantum leap") and half of "post-quantum cryptography".
+    // The physics words are weak too: a physicist needs software evidence beside them.
+    quantum: {
+      title: [
+        "quantum software engineer", "quantum engineer", "quantum developer",
+        "quantum computing engineer", "quantum algorithm engineer",
+        "quantum algorithms engineer", "quantum research scientist", "quantum scientist",
+        "quantum researcher", "quantum applications engineer", "quantum software developer",
+      ],
+      core: [
+        "qiskit", "cirq", "q#", "pennylane", "pyquil", ["amazon braket", "braket"],
+        "azure quantum",
+        ["openqasm", "qasm"], ["cuda quantum", "cuda-q"], "ocean sdk",
+        ["qubit", "qubits"], ["quantum computing", "quantum computer", "quantum computers"],
+        ["quantum algorithm", "quantum algorithms"], ["quantum circuit", "quantum circuits"],
+        "quantum error correction", "quantum software", "quantum information",
+        "variational quantum", ["vqe", "variational quantum eigensolver"], "qaoa",
+        "quantum annealing", "quantum simulation",
+        "ionq", "rigetti", "quantinuum", "psiquantum", ["d-wave", "dwave"],
+      ],
+      weak: [
+        "quantum", "quantum mechanics", "quantum physics", "quantum chemistry",
+        "quantum optics", "linear algebra", "physics",
       ],
     },
     // Its own words say both sides at once; `front` and `back` say one side each.
@@ -259,5 +289,111 @@ export const DEFAULT_RULES = {
     phd: ["phd", "ph.d", "ph.d.", "doctorate", "doctor of philosophy", "dphil", "d.phil"],
     mba: ["mba", "m.b.a", "m.b.a.", "master of business administration", "executive mba",
           "emba"],
+  },
+
+  /**
+   * The popup's CEO and HR tabs. Everything above is the Dev tab's, except the lists
+   * every tab shares: exclude_anywhere, speaking, big_companies, big_universities and
+   * degrees.
+   *
+   * A CEO or HR run judges the TITLE, not a tech stack:
+   *
+   *   CARD   the search card's title must name one of the roles -- the ticked ones, or
+   *          any when none is ticked -- and none of `exclude_title`. No title goes on.
+   *   LEAD   a CURRENT job (the title, or a role dated "Present") must name a ticked
+   *          role, again with none of `exclude_title`. A past job never counts, so a
+   *          "former CEO" is not a CEO.
+   *
+   * Company size is not judged here: no page this extension reads gives a headcount.
+   * Set it in the Sales Navigator search itself (Company headcount), which costs no
+   * page loads. The Company checks below are a backstop read from the profile's words.
+   */
+  personas: {
+    ceo: {
+      roles: {
+        founder: ["founder", "co-founder", "cofounder", "co founder", "owner"],
+        ceo: ["ceo", "chief executive officer", "chief executive", "president",
+              "managing director"],
+        cto: ["cto", "chief technology officer", "chief technical officer",
+              ["vp engineering", "vp of engineering", "vice president of engineering",
+               "vice president engineering"],
+              ["head of engineering", "head of technology"]],
+        vp: ["vp", "svp", "evp", "vice president", "head of", "general manager",
+             "coo", "chief operating officer", "chief product officer", "cpo",
+             "cio", "chief information officer", "chief revenue officer", "cro",
+             "chief digital officer", "chief data officer"],
+      },
+      // "assistant" also covers "Assistant Vice President", which in banking is a
+      // mid-level title rather than a decision maker. "product owner" and "process
+      // owner" are jobs, not ownership.
+      exclude_title: [
+        "product owner", "process owner", "assistant", "executive assistant", "chief of staff", "intern", "internship",
+        "student", "self-employed", "self employed", "freelance", "freelancer", "former",
+        "retired", "aspiring", "seeking", "looking for",
+      ],
+      // Startup: a Founder title, or one of these in the current jobs, headline or About.
+      startup_terms: [
+        ["startup", "startups", "start-up", "start-ups", "start up"], "pre-seed", "seed",
+        "seed stage", "series a", "series b", "series c", "venture-backed",
+        "venture backed", "vc-backed", "vc backed", "y combinator", "yc", "techstars",
+        "500 startups", "stealth", "stealth mode", "bootstrapped", "early-stage",
+        "early stage",
+      ],
+    },
+    hr: {
+      roles: {
+        recruiter: [
+          "recruiter", "recruiting", "recruitment", "sourcer", "talent sourcer",
+          "sourcing specialist", "sourcing partner", "headhunter",
+        ],
+        ta: ["talent acquisition", "talent partner", "talent lead", "head of talent",
+             "talent acquisition partner", "talent acquisition manager"],
+        hr: [
+          ["hr manager", "human resources manager"], ["hr director", "director of hr",
+          "director of human resources", "human resources director"],
+          ["hr business partner", "hrbp"], ["head of hr", "head of human resources"],
+          ["head of people", "vp people", "vp of people", "vp hr", "vp human resources",
+           "vice president of people", "vice president, people",
+           "vice president of human resources"],
+          ["chief people officer", "chief human resources officer", "chro"],
+          ["people operations", "people ops"], "people partner", "hr lead", "people lead",
+          ["manager, hr", "manager, human resources", "manager of human resources"],
+        ],
+      },
+      exclude_title: [
+        "intern", "internship", "student", "aspiring", "seeking", "looking for",
+        "retired", "former", "coordinator", "assistant",
+      ],
+      // Tech hiring: one of these in the current jobs, headline or About.
+      tech_terms: [
+        ["technical recruiter", "technical recruiting", "technical recruitment"],
+        ["tech recruiter", "tech recruiting", "tech recruitment"],
+        ["it recruiter", "it recruiting", "it recruitment"],
+        ["engineering recruiter", "engineering recruiting", "engineering hiring"],
+        ["technology recruiter", "technology recruiting", "technology recruitment"],
+        ["technical sourcing", "technical sourcer"], "tech talent", "engineering talent",
+        ["software engineers", "software engineer", "software engineering"],
+        ["developers", "developer"], ["engineers", "engineering"], "software", "saas",
+        "tech", "technology", "startup", "startups",
+      ],
+      // In-house only: rejected when the current jobs, headline or About say agency...
+      agency_terms: [
+        ["staffing", "staffing agency", "staffing firm", "staffing services"],
+        ["recruitment agency", "recruiting agency", "recruitment firm", "recruiting firm"],
+        ["headhunter", "headhunting", "head hunter"], "executive search",
+        ["rpo", "recruitment process outsourcing"], "agency recruiter",
+        "contract recruiter", "talent solutions",
+      ],
+      // ...or the current employer is one of these.
+      agencies: [
+        "hays", "robert half", "randstad", "adecco", "manpowergroup", "manpower",
+        "kforce", "teksystems", "michael page", "pagegroup", "insight global",
+        "robert walters", "aerotek", "kelly services", "allegis", "harvey nash",
+        "korn ferry", "spencer stuart", "heidrick & struggles", "russell reynolds",
+        "cybercoders", "jobot", "motion recruitment", "experis", "modis", "akkodis",
+        "hirequest", "lucas group", "beacon hill", "apex systems", "nigel frank",
+        "frank recruitment group", "tenth revolution group",
+      ],
+    },
   },
 };

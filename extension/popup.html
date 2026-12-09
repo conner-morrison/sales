@@ -56,7 +56,14 @@
   .gtitle label { display:inline-flex; align-items:center; gap:3px; cursor:pointer;
                   font-weight:600; color:var(--ink); }
   .gtitle input { margin:0; }
-  #fYears, #fMaxYears { width:46px; font:inherit; padding:1px 4px; border-radius:4px;
+  .tabs { display:flex; gap:4px; margin-bottom:4px; }
+  .tabs button { margin:0; min-height:24px; background:transparent; color:var(--ink);
+                 border-color:var(--line); font-weight:500; }
+  .tabs button.on { background:var(--accent); color:#fff; border-color:var(--accent);
+                    font-weight:600; }
+  .tabs button:disabled { opacity:1; cursor:not-allowed; }
+  .tabs button:disabled:not(.on) { opacity:.4; }
+  .yrs { width:46px; font:inherit; padding:1px 4px; border-radius:4px;
             border:1px solid var(--line); background:var(--bg); color:var(--ink); }
   .field { width:100%; font:inherit; padding:3px 5px; margin-top:2px; border-radius:4px;
            border:1px solid var(--line); background:var(--bg); color:var(--ink); }
@@ -102,16 +109,28 @@
     <span id="dropped" class="muted">–</span></div>
 
   <hr>
+  <!-- Who the run looks for. The tab showing when Start is pressed is the run's, and the
+       tabs stay locked on it while the run goes. Paused, they unlock: the tab picked is
+       the run's from Resume on. Each tab keeps its own settings. -->
+  <div class="tabs" id="tabs">
+    <button data-mode="dev" title="Software engineers">Dev</button>
+    <button data-mode="ceo" title="Decision makers at startups and mid-size companies - set the company headcount in the Sales Navigator search">CEO</button>
+    <button data-mode="hr" title="Recruiters, sourcers, talent acquisition and HR management">HR</button>
+  </div>
+  <div class="ftitle" id="pauseNote" hidden>Paused: change the tab or filters, then press
+    Resume - the run goes on with them, and anyone queued who no longer fits is dropped.</div>
+
+  <div id="pane-dev">
   <!-- What a lead page must show to qualify. Saved as it is changed, and read for every
        profile, so a change applies from the next one on. -->
   <!-- Minimum and maximum, both inclusive. An empty maximum is no maximum. -->
   <div class="row"><span class="muted">Experience</span>
-    <span><input id="fYears" type="number" min="0" max="50" step="1" title="Minimum years">
+    <span><input id="fYears" class="yrs" type="number" min="0" max="50" step="1" title="Minimum years">
       –
-      <input id="fMaxYears" type="number" min="0" max="60" step="1" placeholder="any"
+      <input id="fMaxYears" class="yrs" type="number" min="0" max="60" step="1" placeholder="any"
              title="Maximum years - empty for no maximum"> yrs</span></div>
   <div class="err" id="yearsWarn" hidden>The maximum is below the minimum, so it is ignored.</div>
-  <!-- Every profile is scored for all three stacks; its highest is its one stack, and
+  <!-- Every profile is scored for all four stacks; its highest is its one stack, and
        that must be one of those ticked. -->
   <div class="ftitle gtitle" title="The profile's highest-scored stack must be a ticked one">Tech stack
     <span>(highest score)</span></div>
@@ -121,6 +140,7 @@
     <label><input type="checkbox" id="fAI"> AI</label>
     <label><input type="checkbox" id="fFull"> Full-stack</label>
     <label><input type="checkbox" id="fData"> Data</label>
+    <label title="Quantum software"><input type="checkbox" id="fQ"> Q</label>
   </div>
   <div class="ftitle gtitle">Background
     <label title="Every ticked box in this group must match"><input type="checkbox" id="aBack"> AND</label>
@@ -146,6 +166,69 @@
     <label title="First and last name against group.md"><input type="checkbox" id="fG1"> 1</label>
     <label><input type="checkbox" id="fG2"> 2</label>
     <label><input type="checkbox" id="fG3"> 3</label>
+  </div>
+  </div>
+
+  <!-- Decision makers. Company size is set in the Sales Navigator search (Company
+       headcount); the Company boxes are a backstop read from the profile's words. -->
+  <div id="pane-ceo" hidden>
+  <div class="row"><span class="muted">Experience</span>
+    <span><input id="cYears" class="yrs" type="number" min="0" max="50" step="1" title="Minimum years">
+      –
+      <input id="cMaxYears" class="yrs" type="number" min="0" max="60" step="1" placeholder="any"
+             title="Maximum years - empty for no maximum"> yrs</span></div>
+  <div class="err" id="cYearsWarn" hidden>The maximum is below the minimum, so it is ignored.</div>
+  <div class="ftitle gtitle" title="A current job title must name a ticked role - any role when none is ticked">Role
+    <span>(any ticked)</span></div>
+  <div class="checks">
+    <label><input type="checkbox" id="cFounder"> Founder</label>
+    <label><input type="checkbox" id="cCEO"> CEO</label>
+    <label><input type="checkbox" id="cCTO"> CTO</label>
+    <label title="VP, Head of, COO, CPO and the other chiefs"><input type="checkbox" id="cVP"> VP / Head</label>
+  </div>
+  <div class="ftitle gtitle">Company
+    <label title="Every ticked box in this group must match"><input type="checkbox" id="caCompany"> AND</label>
+    <span id="cmCompany"></span></div>
+  <div class="checks">
+    <label title="A Founder title, or startup, seed, Series A... in the current jobs"><input type="checkbox" id="cStartup"> Startup</label>
+    <label title="The current employer is not on the big company list"><input type="checkbox" id="cNotBig"> Not big company</label>
+  </div>
+  <div class="ftitle">Grouping</div>
+  <div class="checks">
+    <label title="First and last name against group.md"><input type="checkbox" id="cG1"> 1</label>
+    <label><input type="checkbox" id="cG2"> 2</label>
+    <label><input type="checkbox" id="cG3"> 3</label>
+  </div>
+  </div>
+
+  <!-- Recruiters, sourcers, talent acquisition, HR management. -->
+  <div id="pane-hr" hidden>
+  <div class="row"><span class="muted">Experience</span>
+    <span><input id="hYears" class="yrs" type="number" min="0" max="50" step="1" title="Minimum years">
+      –
+      <input id="hMaxYears" class="yrs" type="number" min="0" max="60" step="1" placeholder="any"
+             title="Maximum years - empty for no maximum"> yrs</span></div>
+  <div class="err" id="hYearsWarn" hidden>The maximum is below the minimum, so it is ignored.</div>
+  <div class="ftitle gtitle" title="A current job title must name a ticked role - any role when none is ticked">Role
+    <span>(any ticked)</span></div>
+  <div class="checks">
+    <label title="Recruiter, sourcer, recruiting"><input type="checkbox" id="hRecruiter"> Recruiter</label>
+    <label><input type="checkbox" id="hTA"> Talent acquisition</label>
+    <label title="HR manager or director, HRBP, head of people, CHRO"><input type="checkbox" id="hHR"> HR management</label>
+  </div>
+  <div class="ftitle gtitle">Focus
+    <label title="Every ticked box in this group must match"><input type="checkbox" id="haFocus"> AND</label>
+    <span id="hmFocus"></span></div>
+  <div class="checks">
+    <label title="Technical recruiting, engineers, software... in the current jobs"><input type="checkbox" id="hTech"> Tech hiring</label>
+    <label title="Not a staffing or recruitment agency"><input type="checkbox" id="hInhouse"> In-house only</label>
+  </div>
+  <div class="ftitle">Grouping</div>
+  <div class="checks">
+    <label title="First and last name against group.md"><input type="checkbox" id="hG1"> 1</label>
+    <label><input type="checkbox" id="hG2"> 2</label>
+    <label><input type="checkbox" id="hG3"> 3</label>
+  </div>
   </div>
 
   <!-- Start alone when idle; Pause/Resume beside Stop while a run is alive, so

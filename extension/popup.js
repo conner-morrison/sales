@@ -104,6 +104,10 @@ async function refresh() {
   $("runBtn").textContent = !running ? "Start" : sleeping ? "Start now" : (paused ? "Resume" : "Pause");
   $("runBtn").className = !running || sleeping ? "" : (paused ? "" : "pause");
   $("stopBtn").hidden = !running;
+  // A going run looks for one kind of person: its tab shows, the others wait. Paused,
+  // the tabs and filters are free, and Resume applies whatever was changed.
+  lockTabs(running && !paused ? (s.runMode || "dev") : null);
+  $("pauseNote").hidden = !(running && paused);
 
   // Enabled by run events alone too: a run that stopped before deciding anyone is the
   // one whose reason is most worth reading.
@@ -253,55 +257,129 @@ $("histBtn").addEventListener("click", async () => {
 
 // --- filters ----------------------------------------------------------------------
 
-const BOXES = {
-  fAI: ["stacks", "ai"], fFull: ["stacks", "fullstack"], fData: ["stacks", "data"],
-  fBS: ["degrees", "bs"], fMS: ["degrees", "ms"], fPhD: ["degrees", "phd"],
-  fMBA: ["degrees", "mba"],
-  fSpeak: ["speaking"], fCompany: ["big_company"], fUni: ["big_university"],
-  fG1: ["grouping", "1"], fG2: ["grouping", "2"], fG3: ["grouping", "3"],
-  aBack: ["all", "background"], aDeg: ["all", "degrees"],
+// One entry per tab: its year boxes, its checkboxes as paths into its filter set, and
+// beside each group's AND box the span saying how the ticked boxes in it combine.
+const degreeBoxes = (p) => ({
+  [p + "BS"]: ["degrees", "bs"], [p + "MS"]: ["degrees", "ms"],
+  [p + "PhD"]: ["degrees", "phd"], [p + "MBA"]: ["degrees", "mba"],
+});
+const groupingBoxes = (p) => ({
+  [p + "G1"]: ["grouping", "1"], [p + "G2"]: ["grouping", "2"], [p + "G3"]: ["grouping", "3"],
+});
+const TABS = {
+  dev: {
+    years: "fYears", maxYears: "fMaxYears", warn: "yearsWarn",
+    boxes: {
+      fAI: ["stacks", "ai"], fFull: ["stacks", "fullstack"], fData: ["stacks", "data"],
+      fQ: ["stacks", "quantum"],
+      ...degreeBoxes("f"),
+      fSpeak: ["speaking"], fCompany: ["big_company"], fUni: ["big_university"],
+      ...groupingBoxes("f"),
+      aBack: ["all", "background"], aDeg: ["all", "degrees"],
+    },
+    modes: { aBack: "mBack", aDeg: "mDeg" },
+  },
+  ceo: {
+    years: "cYears", maxYears: "cMaxYears", warn: "cYearsWarn",
+    boxes: {
+      cFounder: ["roles", "founder"], cCEO: ["roles", "ceo"], cCTO: ["roles", "cto"],
+      cVP: ["roles", "vp"],
+      cStartup: ["company", "startup"], cNotBig: ["company", "not_big"],
+      ...groupingBoxes("c"),
+      caCompany: ["all", "company"],
+    },
+    modes: { caCompany: "cmCompany" },
+  },
+  hr: {
+    years: "hYears", maxYears: "hMaxYears", warn: "hYearsWarn",
+    boxes: {
+      hRecruiter: ["roles", "recruiter"], hTA: ["roles", "ta"], hHR: ["roles", "hr"],
+      hTech: ["focus", "tech"], hInhouse: ["focus", "inhouse"],
+      ...groupingBoxes("h"),
+      haFocus: ["all", "focus"],
+    },
+    modes: { haFocus: "hmFocus" },
+  },
 };
 
-// Beside each group's AND box: how the ticked boxes in it combine.
-const MODES = { aBack: "mBack", aDeg: "mDeg" };
+let mode = "dev";          // the tab showing
+let filtersLoaded = false; // nothing is saved before the stored filters have been shown
 
 function showModes() {
-  for (const [box, span] of Object.entries(MODES)) {
-    $(span).textContent = $(box).checked ? "(all ticked)" : "(any ticked)";
+  for (const t of Object.values(TABS)) {
+    for (const [box, span] of Object.entries(t.modes)) {
+      $(span).textContent = $(box).checked ? "(all ticked)" : "(any ticked)";
+    }
   }
 }
 
-function showFilters(f) {
-  $("fYears").value = f.min_years;
-  $("fMaxYears").value = f.max_years || "";
-  // The same test qualify.js uses to ignore it.
-  $("yearsWarn").hidden = !(f.max_years && f.max_years < f.min_years);
-  for (const [id, path] of Object.entries(BOXES)) {
-    $(id).checked = !!(path.length === 2 ? f[path[0]][path[1]] : f[path[0]]);
+/** Show one tab and hide the others. Locked while a run is going, on the run's tab. */
+function showTab(m) {
+  mode = m;
+  for (const k of Object.keys(TABS)) $("pane-" + k).hidden = k !== m;
+  for (const b of document.querySelectorAll("#tabs button")) {
+    b.classList.toggle("on", b.dataset.mode === m);
   }
+}
+
+function lockTabs(lockedOn) {
+  if (lockedOn && lockedOn !== mode) showTab(lockedOn);
+  for (const b of document.querySelectorAll("#tabs button")) {
+    b.disabled = !!lockedOn;
+    b.title = b.title.replace(/ - locked while a run is going - pause to change$/, "") +
+              (lockedOn ? " - locked while a run is going - pause to change" : "");
+  }
+}
+
+function showFilters(all) {
+  for (const [m, t] of Object.entries(TABS)) {
+    const f = all[m];
+    $(t.years).value = f.min_years;
+    $(t.maxYears).value = f.max_years || "";
+    // The same test qualify.js uses to ignore it.
+    $(t.warn).hidden = !(f.max_years && f.max_years < f.min_years);
+    for (const [id, path] of Object.entries(t.boxes)) {
+      $(id).checked = !!(path.length === 2 ? (f[path[0]] || {})[path[1]] : f[path[0]]);
+    }
+  }
+  if (!running || paused) showTab(all.mode || "dev");
   showModes();
+  filtersLoaded = true;
 }
 
 function readFilters() {
-  const f = { min_years: Math.max(0, Number($("fYears").value) || 0),
-              max_years: Math.max(0, Number($("fMaxYears").value) || 0),
-              stacks: {}, degrees: {}, grouping: {}, all: {} };
-  for (const [id, path] of Object.entries(BOXES)) {
-    if (path.length === 2) f[path[0]][path[1]] = $(id).checked;
-    else f[path[0]] = $(id).checked;
+  const out = { mode };
+  for (const [m, t] of Object.entries(TABS)) {
+    const f = { min_years: Math.max(0, Number($(t.years).value) || 0),
+                max_years: Math.max(0, Number($(t.maxYears).value) || 0) };
+    for (const [id, path] of Object.entries(t.boxes)) {
+      if (path.length === 2) (f[path[0]] ||= {})[path[1]] = $(id).checked;
+      else f[path[0]] = $(id).checked;
+    }
+    out[m] = f;
   }
-  return f;
+  return out;
 }
 
 async function saveFilters() {
+  if (!filtersLoaded) return;
   showModes();
   const f = await chrome.runtime.sendMessage({ type: "SET_FILTERS", filters: readFilters() });
   if (f) showFilters(f);
 }
 
-$("fYears").addEventListener("change", saveFilters);
-$("fMaxYears").addEventListener("change", saveFilters);
-for (const id of Object.keys(BOXES)) $(id).addEventListener("change", saveFilters);
+for (const t of Object.values(TABS)) {
+  $(t.years).addEventListener("change", saveFilters);
+  $(t.maxYears).addEventListener("change", saveFilters);
+  for (const id of Object.keys(t.boxes)) $(id).addEventListener("change", saveFilters);
+}
+for (const b of document.querySelectorAll("#tabs button")) {
+  b.addEventListener("click", () => {
+    if (b.disabled) return;
+    showTab(b.dataset.mode);
+    saveFilters();
+  });
+}
 
 chrome.runtime.sendMessage({ type: "GET_FILTERS" }).then((f) => { if (f) showFilters(f); })
   .catch(() => {});

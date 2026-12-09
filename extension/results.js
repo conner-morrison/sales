@@ -14,9 +14,13 @@ import { stamp } from "./history.js";
 
 const KEY = "run";
 
+/** The popup's tabs, as the log, the popup and Telegram name them. */
+export const TAB_LABELS = { dev: "Dev", ceo: "CEO", hr: "HR" };
+
 const EMPTY = {
   startedAt: null,
   query: null,
+  mode: "dev",       // the popup tab the run was started from: 'dev' | 'ceo' | 'hr'
   seen: [],          // lead ids, for dedupe across pages
   pending: [],       // captured, still to be enriched
   qualified: [],     // {url, name, title} -- the file
@@ -135,6 +139,7 @@ export function buildLogTxt(run, events = []) {
   const out = [
     "LinkedIn Harvester - run log",
     `Search:   ${run.query || "-"}`,
+    `Tab:      ${TAB_LABELS[run.mode] || run.mode}`,
     `Started:  ${when(run.startedAt)}`,
     `Finished: ${when(run.finishedAt)}${run.stoppedBecause ? ` (${run.stoppedBecause})` : ""}`,
     `Captured ${c.captured}, skipped on card ${c.skipped}, enriched ${c.enriched}, ` +
@@ -201,7 +206,7 @@ export function buildLogTxt(run, events = []) {
 /** A one-line summary for the popup. */
 export function summarize(run) {
   const c = run.counts;
-  return `${c.yes} qualified of ${c.captured} captured` +
+  return `${TAB_LABELS[run.mode] || "Dev"}: ${c.yes} qualified of ${c.captured} captured` +
          (c.skipped ? `, ${c.skipped} skipped on the card` : "") +
          (c.failed ? `, ${c.failed} failed` : "");
 }
@@ -219,8 +224,8 @@ async function putRun(run) {
 }
 
 /** Begin a run, discarding whatever the last one produced. */
-export async function startRun(query) {
-  return putRun({ ...EMPTY, startedAt: Date.now(), query: query || null,
+export async function startRun(query, mode = "dev") {
+  return putRun({ ...EMPTY, startedAt: Date.now(), query: query || null, mode,
                   counts: { ...EMPTY.counts } });
 }
 
@@ -269,6 +274,53 @@ export async function addCaptured(leads, screen) {
   run.seen = [...seen];
   await putRun(run);
   return { added, skipped, pending: run.pending.length };
+}
+
+/**
+ * Screen the queue again, after the filters changed during a pause: anyone the card
+ * screen now rejects comes off it, counted and logged as skipped on the card, as if
+ * the new settings had been there when they were captured. It cannot bring back anyone
+ * the old settings already dropped -- they were never kept.
+ */
+export async function rescreenPending(screen) {
+  const run = await getRun();
+  const keep = [];
+  let dropped = 0;
+  for (const lead of run.pending) {
+    const rejected = screen(lead);
+    if (!rejected) { keep.push(lead); continue; }
+    dropped += 1;
+    run.counts.skipped += 1;
+    run.counts.no += 1;
+    run.log.push({
+      stage: "card",
+      name: lead.full_name || "(no name)",
+      url: urlFor(lead),
+      verdict: "NO",
+      reason: "On resume, with the changed settings: " +
+              ((rejected.reasons && rejected.reasons[0]) || "rejected from the search card"),
+      extracted: { title: lead.title || null, company: lead.company || null,
+                   headline: lead.headline || null, tenure: lead.tenure_text || null },
+    });
+  }
+  if (!dropped) return { dropped: 0, pending: keep.length };
+  run.pending = keep;
+  trimLog(run);
+  await putRun(run);
+  return { dropped, pending: keep.length };
+}
+
+/** Whether this lead is still waiting: a resume may have screened it off the queue. */
+export async function isPending(leadId) {
+  return (await getRun()).pending.some((p) => p.lead_id === leadId);
+}
+
+/** Switch the run to another popup tab: what it looks for from the next person on. */
+export async function setMode(mode) {
+  const run = await getRun();
+  if (run.mode === mode) return;
+  run.mode = mode;
+  await putRun(run);
 }
 
 /**
